@@ -213,16 +213,19 @@ def _dialogue_events(detail, is_character):
         for token in TOKEN.finditer(staging):
             if is_character(token[0]):
                 characters.setdefault(token[0], token.start())
-        clause = re.split(r"[.!?]", staging)[-1].strip()
-        if len(characters) != 1 or not clause or not _implicitly_uses_voice({"before": clause}):
+        clause = next((part.strip() for part in reversed(re.split(r"[.!?]", staging)) if part.strip()), "")
+        if len(characters) != 1 or not clause:
             continue
-        if re.search(r"\b(?:does\s+not|doesn't|never|without)\s+(?:say|speak|reply|shout)\b", clause, re.I):
+        if re.search(r"\b(?:does\s+not|doesn't|never|without)\s+(?:say|speak|reply|shout)\b", staging, re.I):
+            continue
+        if (not _implicitly_uses_voice({"before": clause}) and
+                re.search(r"\b(?:silent|silently|listen(?:s|ing)?|watch(?:es|ing)?)\b", clause, re.I)):
             continue
         entity, position = next(iter(characters.items()))
         voices = [token[0] for token in TOKEN.finditer(clause) if token[0].startswith(("§", "<voice:"))]
         events[dialogue.start()] = {"entity": entity, "position": start + position,
                                    "before": clause, "voice": voices[-1] if voices else None,
-                                   "dialogue": dialogue[0]}
+                                   "dialogue": dialogue[0], "single_character_shot": True}
     return events
 
 
@@ -243,7 +246,7 @@ def inferred_saved_voice_tags(prompt, records=None):
         if event["voice"] or (header and any(
                 t[0].startswith(("§", "<voice:")) for t in TOKEN.finditer(header[1]))):
             continue
-        if event["entity"].startswith("{") and _implicitly_uses_voice(event):
+        if event["entity"].startswith("{") and (event.get("single_character_shot") or _implicitly_uses_voice(event)):
             tags.add(event["entity"][1:-1].strip())
     return tags
 
@@ -376,7 +379,7 @@ def compile_prompt(prompt, records, *, video_usage="reference", audio_usage="ref
         # A directly attributed speaking turn can use its owner's attached voice
         # without putting an audio tag into the dialogue language header.
         if voice is None and event:
-            if _implicitly_uses_voice(event):
+            if event.get("single_character_shot") or _implicitly_uses_voice(event):
                 entity.audio_used = bool(entity.audio or entity.embedded_audio)
         if entity.speaker is None:
             speakers.append(entity)

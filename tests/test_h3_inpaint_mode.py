@@ -17,6 +17,28 @@ SPEC.loader.exec_module(MODULE)
 
 
 class InpaintModeTests(unittest.TestCase):
+    def test_nov19_audio_mode_bypasses_mask_preview(self):
+        graph = json.loads((ROOT / "example/Inpaint - 11.19.26.json")
+                           .read_text(encoding="utf-8"))
+        nodes = {node["id"]: node for node in graph["nodes"]}
+        links = {link[0]: link for link in graph["links"]}
+        source = nodes[1324]
+        self.assertEqual([output["name"] for output in source["outputs"]],
+                         ["frames", "audio", "status", "audio_mask_mode", "video_generation_mode"])
+        self.assertEqual(links[nodes[1414]["inputs"][0]["link"]][1:3], [1324, 3])
+        self.assertEqual(links[nodes[1415]["inputs"][0]["link"]][1:3], [1324, 4])
+        self.assertEqual(source["widgets_values_named"]["video_generation_mode"], "audio drives video")
+        subgraph = next(item for item in graph["definitions"]["subgraphs"]
+                        if item["id"] == nodes[1402]["type"])
+        inner = {node["id"]: node for node in subgraph["nodes"]}
+        inner_links = {link["id"]: link for link in subgraph["links"]}
+        preview = inner[4633]
+        self.assertEqual(preview["type"], "SkebaH3InpaintVideoMode")
+        self.assertEqual(inner_links[preview["inputs"][0]["link"]]["origin_id"], 4615)
+        self.assertEqual(inner_links[preview["inputs"][1]["link"]]["origin_slot"], 5)
+        self.assertEqual(inner_links[preview["inputs"][2]["link"]]["origin_slot"], 1)
+        self.assertEqual(inner_links[13775]["origin_id"], 4633)
+
     def test_four_video_modes_route_latents_videos_and_models(self):
         latent_node = MODULE.SkebaH3InpaintLatentMode()
         video_node = MODULE.SkebaH3InpaintVideoMode()

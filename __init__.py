@@ -31,7 +31,8 @@ from .cached_h3_reference import (
 )
 from .h3_guide_resize import SkebaH3GuideResizeToLatent
 from .h3_guide_bypass import SkebaMiniMaxH3AddGuideBypass
-from .h3_multi_guide import SkebaMiniMaxH3MultiFrameGuideTest
+from .h3_multi_guide import SkebaMiniMaxH3BatchImageGuide, SkebaMiniMaxH3MultiFrameGuideTest
+from .h3_video_forensics import H3VideoForensicAnalyzer
 from .h3_upscale_context import SkebaH3UpscaleContextGuides
 from .h3_person_reference_mask import SkebaPersonReferenceMask
 from .h3_mask_composite import SkebaH3FinalInpaintComposite
@@ -131,6 +132,8 @@ NODE_CLASS_MAPPINGS = {
     "SkebaH3GuideResizeToLatent": SkebaH3GuideResizeToLatent,
     "SkebaMiniMaxH3AddGuideBypass": SkebaMiniMaxH3AddGuideBypass,
     "SkebaMiniMaxH3MultiFrameGuideTest": SkebaMiniMaxH3MultiFrameGuideTest,
+    "SkebaMiniMaxH3BatchImageGuide": SkebaMiniMaxH3BatchImageGuide,
+    "H3VideoForensicAnalyzer": H3VideoForensicAnalyzer,
     "SkebaH3UpscaleContextGuides": SkebaH3UpscaleContextGuides,
     "SkebaPersonReferenceMask": SkebaPersonReferenceMask,
     "SkebaH3FinalInpaintComposite": SkebaH3FinalInpaintComposite,
@@ -213,6 +216,8 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "SkebaH3GuideResizeToLatent": "H3 Guide Resize to Latent",
     "SkebaMiniMaxH3AddGuideBypass": "SKEBA MiniMax H3 Add Guide with Bypass",
     "SkebaMiniMaxH3MultiFrameGuideTest": "SKEBA MiniMax H3 Multi-Frame Guide",
+    "SkebaMiniMaxH3BatchImageGuide": "SKEBA MiniMax H3 Batch Image Guide",
+    "H3VideoForensicAnalyzer": "H3 Video Forensic Analyzer",
     "SkebaH3UpscaleContextGuides": "SKEBA H3 Upscale Context Guides",
     "SkebaPersonReferenceMask": "SKEBA Reference Subject Mask (2 Tracks)",
     "SkebaH3FinalInpaintComposite": "SKEBA H3 Final Inpaint Composite",

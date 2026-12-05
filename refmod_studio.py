@@ -240,7 +240,8 @@ class SkebaRefModStudio:
         target, relative = output_path(output_name)
         if settings.get("overwrite") and not companion:
             if original_path is None: raise ValueError("Select an existing RefMod before replacing it.")
-            target = original_path; relative = existing["file"]
+            if target != original_path and target.exists():
+                raise ValueError("A RefMod with that name already exists. Choose another name.")
         elif target.exists():
             raise ValueError("That file already exists. Choose another name or select Replace selected file.")
         old_count = len(mods)
@@ -355,5 +356,9 @@ class SkebaRefModStudio:
                 if source_preview.is_file():
                     shutil.copyfile(source_preview, target.with_suffix(extension))
                     break
+        if settings.get("overwrite") and original_path is not None and original_path != target and not companion:
+            original_path.unlink()
+            for extension in (".png", ".jpg", ".webp"):
+                original_path.with_suffix(extension).unlink(missing_ok=True)
         progress.update_absolute(100)
         return {"ui":{"text":[relative]},"result":(relative,)}

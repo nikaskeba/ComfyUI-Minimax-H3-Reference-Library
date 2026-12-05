@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import torch
 
 import node_helpers
@@ -11,6 +12,30 @@ from comfy_extras import nodes_minimax_h3 as h3
 
 
 MAX_GUIDES = 8
+H3_FPS = 24
+
+
+def evenly_spaced_guide_frames(count: int, duration_seconds: float, frame_count: int) -> list[int]:
+    """Place each image at the start of its equal-duration interval."""
+    if count < 1:
+        raise ValueError("Batch Image H3 Guide: connect a nonempty IMAGE batch")
+    if not math.isfinite(duration_seconds) or duration_seconds <= 0:
+        raise ValueError("Batch Image H3 Guide: duration_seconds must be positive")
+    if frame_count < 1:
+        raise ValueError("Batch Image H3 Guide: target latent has no video frames")
+    positions = [round(index * duration_seconds * H3_FPS / count) for index in range(count)]
+    if positions[-1] >= frame_count:
+        raise ValueError(
+            f"Batch Image H3 Guide: last image targets frame {positions[-1]}, "
+            f"but the target latent has only {frame_count} frames; shorten "
+            "duration_seconds or increase the generation length"
+        )
+    if len(set(positions)) != count:
+        raise ValueError(
+            "Batch Image H3 Guide: images are closer than one output frame; "
+            "use fewer images or a longer duration"
+        )
+    return positions
 
 
 def _parse_frame_indices(value: str) -> list[int]:
@@ -68,6 +93,77 @@ def _resolve_frame_index(requested: int, frame_count: int) -> int:
             f"-{frame_count} through {frame_count - 1})"
         )
     return resolved
+
+
+class SkebaMiniMaxH3BatchImageGuide(io.ComfyNode):
+    """Attach every image in a batch as an evenly timed H3 keyframe."""
+
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="SkebaMiniMaxH3BatchImageGuide",
+            display_name="SKEBA MiniMax H3 Batch Image Guide",
+            category="Skeba AI Nodes - Reference",
+            description=(
+                "Places batch images at equal time intervals starting at 0s. "
+                "For 13 images over 13 seconds, guides land at 0s through 12s. "
+                "Connect after Cached Reference + First/Last Frame."
+            ),
+            inputs=[
+                io.Conditioning.Input("positive"),
+                io.Latent.Input("latent"),
+                io.Vae.Input("vae"),
+                io.Image.Input("images"),
+                io.Float.Input("duration_seconds", default=13.0, min=0.01, max=3600.0, step=0.1),
+                io.Int.Input("image_count", default=0, min=0, max=10000,
+                             tooltip="0 uses the full batch. Set this to ignore empty contact-sheet cells."),
+            ],
+            outputs=[
+                io.Conditioning.Output(display_name="positive"),
+                io.String.Output(display_name="status"),
+            ],
+        )
+
+    @classmethod
+    def execute(cls, positive, latent, vae, images, duration_seconds, image_count=0):
+        width, height, frame_count, video = _latent_geometry(latent)
+        if images.ndim != 4:
+            raise ValueError("Batch Image H3 Guide: images must be an IMAGE batch")
+        available = int(images.shape[0])
+        count = int(image_count) if image_count else available
+        if count < 1 or count > available:
+            raise ValueError(
+                f"Batch Image H3 Guide: image_count must be 1 through {available}, or 0 for all"
+            )
+        positions = evenly_spaced_guide_frames(count, float(duration_seconds), frame_count)
+        existing = list(positive[0][1].get("minimax_keyframes", []))
+        occupied = {item.get("resolved_frame_index") for item in existing}
+        skipped = occupied.intersection(positions)
+        guides = []
+        for index, position in enumerate(positions):
+            if position in skipped:
+                continue  # Preserve existing first/last guides at those frames.
+            frame = h3._resize(images[index:index + 1], width, height, "center")
+            guides.append({
+                "resolved_frame_index": position,
+                "latent": vae.encode(frame),
+            })
+        keyframes = sorted(
+            existing + guides, key=lambda item: item["resolved_frame_index"]
+        )
+        result = node_helpers.conditioning_set_values(
+            positive, {"minimax_keyframes": keyframes}
+        )
+        tokens_per_guide = (video.shape[3] // 2) * (video.shape[4] // 2)
+        status = (
+            f"{len(guides)} batch guides at frames "
+            f"{[item['resolved_frame_index'] for item in guides]} "
+            f"(skipped existing frames {sorted(skipped)}; 24 fps; "
+            f"{float(duration_seconds) / count:.3f}s apart); "
+            f"about {tokens_per_guide * count:,} additional visual tokens "
+            "per transformer step"
+        )
+        return io.NodeOutput(result, status)
 
 
 class SkebaMiniMaxH3MultiFrameGuideTest(io.ComfyNode):

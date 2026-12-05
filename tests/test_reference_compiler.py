@@ -187,6 +187,24 @@ class CompilerTests(unittest.TestCase):
         self.assertIn('<Audio 2> is the voice-timbre reference for <Subject 2> (S2)',result.prompt)
         self.assertNotIn('<Audio 3>',result.prompt)
 
+    def test_single_character_shot_action_then_dialogue_uses_m4a_voice(self):
+        records = {'derek_skeba': character('derek.png', 'derek.m4a')}
+        detail = ('[Shot 1: 0s] A close-up shows only {derek_skeba}, shaking his head with frustration. '
+                  '<d>[English]That is exactly the problem!</d>')
+        result = compiler.compile_prompt(prompt('{derek_skeba}', detail), records)
+        self.assertEqual(result.audios, ['derek_skeba'])
+        self.assertEqual(result.debug['speakers'], {'1': 'saved:derek_skeba'})
+        self.assertIn('<Audio 1> is the voice-timbre reference for <Subject 1> (S1)', result.prompt)
+
+    def test_single_character_shot_does_not_claim_explicitly_silent_or_ambiguous_dialogue(self):
+        records = {'a': character(audio='a.m4a'), 'b': character(audio='b.wav')}
+        for detail in ('[Shot 1: 0s] {a} listens silently. <d>[English]Hello.</d>',
+                       '[Shot 1: 0s] {a} watches silently. <d>[English]Hello.</d>',
+                       '[Shot 1: 0s] {a} and {b} stand together. <d>[English]Hello.</d>'):
+            with self.subTest(detail=detail):
+                result = compiler.compile_prompt(prompt('{a}\n{b}', detail), records)
+                self.assertEqual(result.audios, [])
+
     def test_implicit_voice_does_not_override_explicit_voice_or_guess_silent_actions(self):
         records={'a':character(audio='a.wav'),'b':character(audio='b.wav')}
         for detail in ('{a} says, <d>[English §b§]Hello.</d>',

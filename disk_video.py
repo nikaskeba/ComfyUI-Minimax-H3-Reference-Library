@@ -5,12 +5,14 @@ from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
 import json
+import os
 import shutil
 import subprocess
 import tempfile
 import uuid
 import wave
 import threading
+import time
 
 import av
 import numpy as np
@@ -34,20 +36,39 @@ def playlist_projects():
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
-def register_playlist(directory):
-    directory = directory.resolve()
-    projects = playlist_projects()
-    for token, location in projects.items():
-        if location == str(directory):
-            return token
-    token = uuid.uuid4().hex
-    projects[token] = str(directory)
+_PROJECTS_LOCK = threading.RLock()
+
+
+def _write_playlist_projects(projects):
     path = Path(folder_paths.get_user_directory()) / "h3_video_projects.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(projects, ensure_ascii=False, indent=2), encoding="utf-8")
-    temporary.replace(path)
-    return token
+    temporary = path.with_name(f".{path.stem}.{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_text(json.dumps(projects, ensure_ascii=False, indent=2), encoding="utf-8")
+        # Windows can briefly deny replacement while another process scans the index.
+        for attempt in range(6):
+            try:
+                os.replace(temporary, path)
+                return
+            except PermissionError:
+                if attempt == 5:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def register_playlist(directory):
+    directory = directory.resolve()
+    with _PROJECTS_LOCK:
+        projects = playlist_projects()
+        for token, location in projects.items():
+            if location == str(directory):
+                return token
+        token = uuid.uuid4().hex
+        projects[token] = str(directory)
+        _write_playlist_projects(projects)
+        return token
 
 
 def playlist_manifest(token):
@@ -79,7 +100,7 @@ def project_summaries():
 
 
 def delete_project(token):
-    with _MANIFEST_LOCK:
+    with _MANIFEST_LOCK, _PROJECTS_LOCK:
         directory, doc = playlist_manifest(token)
         root = Path(folder_paths.get_output_directory()).resolve()
         if directory == root or not directory.is_relative_to(root):
@@ -93,10 +114,7 @@ def delete_project(token):
         # Validate the resolved registered project folder before recursive deletion.
         shutil.rmtree(directory)
         del projects[token]
-        path = Path(folder_paths.get_user_directory()) / 'h3_video_projects.json'
-        temporary = path.with_suffix('.tmp')
-        temporary.write_text(json.dumps(projects, ensure_ascii=False, indent=2), encoding='utf-8')
-        temporary.replace(path)
+        _write_playlist_projects(projects)
         return {'deleted': token}
 
 

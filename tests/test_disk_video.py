@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import types
 import wave
 import numpy as np
@@ -153,6 +154,48 @@ class DiskVideoTests(unittest.TestCase):
             (root / "manifest.json").write_text(json.dumps(manifest))
             with self.assertRaises(ValueError):
                 disk.playlist_media(token, manifest["clips"][0]["clip_id"])
+
+    def test_project_index_retries_windows_rename_lock(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory).resolve()
+            original_replace = disk.os.replace
+            attempts = []
+
+            def temporarily_locked(source, destination):
+                attempts.append(Path(source))
+                if len(attempts) == 1:
+                    raise PermissionError(5, "Access is denied", str(destination))
+                return original_replace(source, destination)
+
+            with patch.object(disk.os, "replace", side_effect=temporarily_locked), \
+                    patch.object(disk.time, "sleep"):
+                token = disk.register_playlist(target)
+            self.assertEqual(len(attempts), 2)
+            self.assertEqual(attempts[0], attempts[1])
+            self.assertEqual(disk.playlist_projects()[token], str(target))
+            self.assertFalse(list(Path(self.user.name).glob(".*.tmp")))
+
+    def test_parallel_project_registration_preserves_all_entries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            paths = [Path(directory, str(index)) for index in range(12)]
+            tokens = []
+            errors = []
+
+            def register(path):
+                try:
+                    tokens.append(disk.register_playlist(path))
+                except Exception as exc:
+                    errors.append(exc)
+
+            threads = [threading.Thread(target=register, args=(path,)) for path in paths]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            self.assertFalse(errors)
+            self.assertEqual(len(set(tokens)), len(paths))
+            self.assertEqual(set(disk.playlist_projects().values()),
+                             {str(path.resolve()) for path in paths})
 
     def test_manual_compile_and_finish(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(disk.folder_paths,"get_output_directory",return_value=directory):

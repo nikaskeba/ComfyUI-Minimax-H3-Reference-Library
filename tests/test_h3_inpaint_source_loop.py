@@ -181,6 +181,21 @@ class FrameWindowLoaderTests(unittest.TestCase):
         self.assertIn("1 prompt(s) beyond the source end omitted", status)
         self.assertIn("[s=5.875]", prompts[0])
 
+    def test_audio_driven_workflow_keeps_all_prompts_without_source_video(self):
+        workflow = json.loads((ROOT / "example/inpaint-12-5-26.json").read_text(encoding="utf-8"))
+        nodes = {node["id"]: node for node in workflow["nodes"]}
+        loop = next(graph for graph in workflow["definitions"]["subgraphs"]
+                    if graph["id"] == nodes[1427]["type"])
+        fitter = next(node for node in loop["nodes"] if node["type"] == "SkebaH3InpaintBatchFit")
+        self.assertEqual(nodes[1324]["widgets_values_named"]["video_generation_mode"],
+                         "audio drives video")
+        for node in (nodes[4590], nodes[1324], fitter):
+            self.assertEqual(node["widgets_values_named"]["video"], "(no source video)")
+        prompts, count, _, _, _ = MODULE.SkebaH3InpaintBatchFit().fit(
+            ["[s=15] first", "[s=15] second"], "(no source video)", 0, 15, 22, 0)
+        self.assertEqual(count, 2)
+        self.assertEqual(len(prompts), 2)
+
     def test_source_audio_modes_without_fixed_reference(self):
         path = self._make_video(30)
         custom = self.root / "custom.wav"

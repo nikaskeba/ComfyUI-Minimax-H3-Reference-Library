@@ -196,6 +196,37 @@ class MultiFrameH3GuideTests(unittest.TestCase):
                 guide_frame_4=4,
             )
 
+    def test_batch_image_guide_places_thirteen_images_one_second_apart(self):
+        batch = torch.arange(13.0).reshape(13, 1, 1, 1).expand(-1, 1, 1, 3)
+        vae = FakeVAE()
+        with mock.patch.object(
+            MODULE.h3, "_resize", side_effect=lambda image, width, height, crop: image
+        ):
+            result = MODULE.SkebaMiniMaxH3BatchImageGuide.execute(
+                positive=conditioning(), latent=h3_latent(latent_frames=100),
+                vae=vae, images=batch, duration_seconds=13,
+            )
+        self.assertEqual(
+            [item["resolved_frame_index"] for item in keyframes(result)],
+            [24 * index for index in range(13)],
+        )
+        self.assertEqual(
+            [int(frame[0, 0, 0, 0]) for frame in vae.frames], list(range(13))
+        )
+
+    def test_batch_image_guide_preserves_existing_first_frame(self):
+        with mock.patch.object(
+            MODULE.h3, "_resize", side_effect=lambda image, width, height, crop: image
+        ):
+            result = MODULE.SkebaMiniMaxH3BatchImageGuide.execute(
+                positive=conditioning([{"resolved_frame_index": 0}]),
+                latent=h3_latent(latent_frames=100), vae=FakeVAE(),
+                images=torch.zeros((2, 1, 1, 3)), duration_seconds=2,
+            )
+        self.assertEqual(
+            [item["resolved_frame_index"] for item in keyframes(result)], [0, 24]
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -71,10 +71,34 @@ class StudioTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Select an existing"):
             self.run_studio(self.spec(overwrite=True))
         selected=self.asset("existing")
-        out=self.run_studio(self.spec(existing=selected,overwrite=True,description="changed"))
+        out=self.run_studio(self.spec(file=selected["file"],existing=selected,overwrite=True,description="changed"))
         self.assertEqual(out["result"][0],selected["file"])
         _,meta,_=studio.members_from_file(selected)
         self.assertEqual(meta["description"],"changed")
+
+    def test_renaming_existing_refmod_changes_file_and_tag_source(self):
+        selected=self.asset("existing")
+        original=self.root/selected["file"]
+        preview=original.with_suffix(".png")
+        preview.write_bytes(b"preview")
+        renamed="library/Derek_skeba.safetensors"
+        out=self.run_studio(self.spec(file=renamed,name="Derek_skeba",existing=selected,overwrite=True))
+        self.assertEqual(out["result"],(renamed,))
+        self.assertFalse(original.exists())
+        self.assertFalse(preview.exists())
+        self.assertEqual((self.root/renamed).with_suffix(".png").read_bytes(),b"preview")
+        _,meta,_=studio.members_from_file({"file":renamed,"member":None})
+        self.assertEqual(meta["skeba_studio"]["file"],renamed)
+
+    def test_renaming_refmod_refuses_to_replace_another_file(self):
+        selected=self.asset("existing")
+        destination=self.asset("taken")
+        original=self.root/selected["file"]
+        kept=(self.root/destination["file"]).read_bytes()
+        with self.assertRaisesRegex(ValueError,"already exists"):
+            self.run_studio(self.spec(file=destination["file"],existing=selected,overwrite=True))
+        self.assertTrue(original.exists())
+        self.assertEqual((self.root/destination["file"]).read_bytes(),kept)
 
     def test_duplicate_save_fails_without_overwriting(self):
         selected=self.asset("existing")
